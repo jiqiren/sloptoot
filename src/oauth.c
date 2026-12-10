@@ -197,13 +197,23 @@ static char *gen_state(void) {
   return raw;
 }
 
-int login(const char *instance_arg, bool force_oob) {
+int login(const char *instance_arg, bool force_oob, bool allow_http) {
   char instance[512];
   if (strncmp(instance_arg, "http://", 7) == 0 ||
       strncmp(instance_arg, "https://", 8) == 0) {
     snprintf(instance, sizeof(instance), "%s", instance_arg);
   } else {
     snprintf(instance, sizeof(instance), "https://%s", instance_arg);
+  }
+
+  /* An http:// instance sends the OAuth code exchange and every later bearer
+   * token over cleartext. Refuse it unless the user explicitly opts in. */
+  if (strncmp(instance, "http://", 7) == 0 && !allow_http) {
+    fprintf(stderr,
+            "error: refusing to log in over cleartext http:// — the access "
+            "token would travel unencrypted.\n"
+            "       Use https://, or pass --unsafe to override.\n");
+    return 1;
   }
 
   char *verifier = random_verifier(32);

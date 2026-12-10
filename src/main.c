@@ -19,10 +19,11 @@ static void print_usage(const char *prog) {
           "usage: %s <command> [args]\n"
           "\n"
           "commands:\n"
-          "  login <instance> [--oob]\n"
+          "  login <instance> [--oob] [--unsafe]\n"
           "                     authenticate with a Mastodon instance\n"
           "                     --oob skips the loopback server and uses\n"
           "                     the out-of-band code paste flow\n"
+          "                     --unsafe allows a cleartext http:// instance\n"
           "  toot [\"<text>\"]    post a new status; if no text is given,\n"
           "                     $EDITOR opens and the post is written there\n"
           "                     flags:\n"
@@ -321,14 +322,18 @@ int main(int argc, char **argv) {
 
   if (strcmp(argv[1], "login") == 0) {
     if (argc < 3) {
-      fprintf(stderr, "usage: %s login <instance> [--oob]\n", argv[0]);
+      fprintf(stderr, "usage: %s login <instance> [--oob] [--unsafe]\n",
+              argv[0]);
       rc = 1;
     } else {
       bool force_oob = false;
+      bool allow_http = false;
       const char *instance_arg = nullptr;
       for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--oob") == 0) {
           force_oob = true;
+        } else if (strcmp(argv[i], "--unsafe") == 0) {
+          allow_http = true;
         } else if (instance_arg == nullptr) {
           instance_arg = argv[i];
         } else {
@@ -338,10 +343,11 @@ int main(int argc, char **argv) {
         }
       }
       if (rc == 0 && instance_arg == nullptr) {
-        fprintf(stderr, "usage: %s login <instance> [--oob]\n", argv[0]);
+        fprintf(stderr, "usage: %s login <instance> [--oob] [--unsafe]\n",
+                argv[0]);
         rc = 1;
       } else if (rc == 0) {
-        rc = login(instance_arg, force_oob);
+        rc = login(instance_arg, force_oob, allow_http);
       }
     }
   } else if (strcmp(argv[1], "toot") == 0) {

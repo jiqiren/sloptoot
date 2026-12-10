@@ -21,15 +21,22 @@
  * query string. When `max_id` is non-null the older-than page is requested.
  * Returns a parsed cJSON array (caller frees) or nullptr on error. */
 static cJSON *fetch_page(const config *c, const char *base, const char *max_id) {
-  /* Build endpoint + query. */
-  size_t n = strlen(base) + 256;
+  /* Build endpoint + query. `max_id` is echoed back from the server's own
+   * response, so percent-encode it rather than trusting it to be a bare id. */
+  char *e_max = max_id != nullptr ? urlencode(max_id) : nullptr;
+  if (max_id != nullptr && e_max == nullptr) return nullptr;
+  size_t n = strlen(base) + (e_max != nullptr ? strlen(e_max) : 0) + 256;
   char *url = malloc(n);
-  if (url == nullptr) return nullptr;
-  if (max_id != nullptr) {
-    snprintf(url, n, "%s?limit=%d&max_id=%s", base, PAGE_LIMIT, max_id);
+  if (url == nullptr) {
+    free(e_max);
+    return nullptr;
+  }
+  if (e_max != nullptr) {
+    snprintf(url, n, "%s?limit=%d&max_id=%s", base, PAGE_LIMIT, e_max);
   } else {
     snprintf(url, n, "%s?limit=%d", base, PAGE_LIMIT);
   }
+  free(e_max);
 
   http_response resp = {0};
   bool ok = http_get(url, c->access_token, &resp);

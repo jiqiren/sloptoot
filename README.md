@@ -67,6 +67,12 @@ If the loopback server can't bind, it falls back to the OOB flow: the instance d
 
 Set `SLOPTOOT_DEBUG=1` to have the loopback server print the raw callback request to stderr — useful for diagnosing OAuth errors.
 
+`login` refuses an `http://` instance because the access token would travel unencrypted. Pass `--unsafe` to override it (e.g. for a local dev instance):
+
+```sh
+sloptoot login http://localhost:3000 --unsafe
+```
+
 ## Build from source
 
 Requires Meson, pkg-config, libcurl, SQLite (`sqlite3`), and the image libraries `libpng`, `jpeg-turbo`, `libnsgif`, and `webp` (+ `webpdemux`), plus (on Linux) libcrypto/openssl dev headers. cJSON is fetched automatically via a Meson subproject wrap (or use a system-installed `cjson`).
@@ -77,6 +83,8 @@ Requires Meson, pkg-config, libcurl, SQLite (`sqlite3`), and the image libraries
 brew install meson pkg-config curl sqlite libpng jpeg-turbo libnsgif webp
 meson setup build && meson compile -C build
 ```
+
+Homebrew's `curl` is keg-only, so pkg-config does not find it by default. `meson.build` locates the keg itself (`brew --prefix curl`) and links against that libcurl instead of Apple's system copy — macOS ships libcurl **8.7.1** (March 2024), which is years behind upstream and carries published advisories Apple has not backported. If Homebrew's `curl` is missing the build falls back to the system copy and prints a warning.
 
 ### Linux (Debian/Ubuntu)
 
@@ -89,6 +97,22 @@ meson setup build && meson compile -C build
 `libnsgif` isn't packaged in current Debian/Ubuntu releases (Debian's old `libnsgif0-dev` is an incompatible API), so build it from source with its NetSurf buildsystem (`make && make install`) so `pkg-config libnsgif` resolves.
 
 The build uses `c_std=c23`, `warning_level=2`, and `werror=true` — it must compile cleanly under `-Wall -Wextra -Werror`.
+
+### Minimum dependency versions
+
+The build does not pin these in `meson.build` (distro packages would fail to resolve), but these are the floors that keep known CVEs out of the shipped binary:
+
+| Library | Minimum | Why |
+| --- | --- | --- |
+| libcurl | 8.18.0 (macOS: Homebrew) | Apple's system 8.7.1 is unpatched for most advisories covering it |
+| libpng | 1.6.59 | fixes CVE-2026-46675 (use-after-free in `png_read_end`, which `src/image.c` calls) |
+| libjpeg-turbo | 3.2.1 | fixes CVE-2026-75466; 2.0.6 fixes CVE-2020-35538 |
+| sqlite3 | 3.54.0 | fixes the October 2026 batch (FTS3/FTS5/session/R-Tree) |
+| libwebp / libwebpdemux | 1.6.0 | current; earlier CVEs (2023) are long fixed |
+| libnsgif | 1.0.0 | the rewrite; the 2015 CVEs only affect the old 0.1.x API |
+| cJSON | 1.7.19 | pinned in `subprojects/cjson.wrap` |
+
+libpng is the one that matters most: sloptoot calls `png_read_end`, so a build against libpng ≤ 1.6.58 re-exposes CVE-2026-46675 directly.
 
 ### Config
 
@@ -158,13 +182,13 @@ meson test -C build
 
 ## Dependencies
 
-- [libcurl](https://curl.se/) — HTTP/TLS, via pkg-config.
+- [libcurl](https://curl.se/) — HTTP/TLS, via pkg-config. On macOS the Homebrew keg (≥ 8.18.0) is preferred over Apple's system 8.7.1; see *Minimum dependency versions*.
 - [cJSON](https://github.com/DaveGamble/cJSON) — JSON, via Meson wrap (auto-fetched) or system `cjson` formula.
 - [SQLite](https://www.sqlite.org/) — status cache, via `dependency('sqlite3')` (Homebrew `sqlite` keg on macOS).
-- [libpng](http://www.libpng.org/) — PNG decode + re-encode (RGBA), via `dependency('libpng')`.
-- [libjpeg-turbo](https://libjpeg-turbo.org/) — JPEG decode, via `dependency('libjpeg')`.
-- [libnsgif](https://www.netsurf-browser.org/projects/libnsgif/) — animated GIF decode, via `dependency('libnsgif')`.
-- [libwebp](https://developers.google.com/speed/webp/) — WebP decode + WebPDemux animation, via `dependency('libwebp')`/`dependency('libwebpdemux')`.
+- [libpng](http://www.libpng.org/) — PNG decode + re-encode (RGBA), via `dependency('libpng')` (≥ 1.6.59).
+- [libjpeg-turbo](https://libjpeg-turbo.org/) — JPEG decode, via `dependency('libjpeg')` (≥ 3.2.1).
+- [libnsgif](https://www.netsurf-browser.org/projects/libnsgif/) — animated GIF decode, via `dependency('libnsgif')` (≥ 1.0.0).
+- [libwebp](https://developers.google.com/speed/webp/) — WebP decode + WebPDemux animation, via `dependency('libwebp')`/`dependency('libwebpdemux')` (≥ 1.6.0).
 - SHA-256: CommonCrypto on macOS, libcrypto (`SHA256()`) on Linux. No vendored crypto.
 - Random bytes: `/dev/urandom`.
 

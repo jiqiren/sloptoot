@@ -38,9 +38,15 @@ char *urlencode(const char *s) {
   return out;
 }
 
+/* Upper bound on a single response body. A hostile server streaming forever
+ * would otherwise grow resp->body until the process is killed; aborting the
+ * transfer (return 0) surfaces as CURLE_WRITE_ERROR. */
+#define HTTP_MAX_BODY (128u * 1024u * 1024u)
+
 static size_t write_cb(char *ptr, size_t size, size_t nmemb, void *ud) {
   size_t realsize = size * nmemb;
   http_response *resp = (http_response *)ud;
+  if (realsize > HTTP_MAX_BODY - resp->len) return 0;
   char *p = realloc(resp->body, resp->len + realsize + 1);
   if (p == nullptr) return 0;
   resp->body = p;
@@ -48,6 +54,19 @@ static size_t write_cb(char *ptr, size_t size, size_t nmemb, void *ud) {
   resp->len += realsize;
   resp->body[resp->len] = '\0';
   return realsize;
+}
+
+/* Baseline hardening shared by every request: never speak a protocol other
+ * than HTTP(S) (blocks file://, ftp://, gopher://, ... as both the initial URL
+ * and a redirect target), bound redirect chains, and fail fast on a stalled
+ * connection instead of hanging forever. */
+static void harden(CURL *curl) {
+  curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
 }
 
 static bool perform(CURL *curl, http_response *resp) {
@@ -127,6 +146,7 @@ bool http_post_form(const char *url, const http_field *fields, size_t nfields,
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "sloptoot/0.1.0");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  harden(curl);
 
   bool ok = perform(curl, resp);
 
@@ -156,6 +176,7 @@ bool http_post_json(const char *url, const char *body, const char *bearer,
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "sloptoot/0.1.0");
+  harden(curl);
 
   bool ok = perform(curl, resp);
 
@@ -181,6 +202,7 @@ bool http_get(const char *url, const char *bearer, http_response *resp) {
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "sloptoot/0.1.0");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  harden(curl);
 
   bool ok = perform(curl, resp);
 
@@ -207,6 +229,7 @@ bool http_delete(const char *url, const char *bearer, http_response *resp) {
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "sloptoot/0.1.0");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  harden(curl);
 
   bool ok = perform(curl, resp);
 
@@ -234,6 +257,7 @@ bool http_post_empty(const char *url, const char *bearer, http_response *resp) {
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "sloptoot/0.1.0");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  harden(curl);
 
   bool ok = perform(curl, resp);
 

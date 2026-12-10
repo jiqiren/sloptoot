@@ -1,5 +1,5 @@
 project('sloptoot', 'c',
-  version : '1.4.6',
+  version : '1.4.7',
   default_options : [
     'c_std=c23',
     'warning_level=2',
@@ -7,7 +7,42 @@ project('sloptoot', 'c',
   ],
 )
 
-curl_dep = dependency('libcurl', required : true)
+curl_dep = dependency('libcurl', required : false)
+
+# macOS ships Apple's libcurl 8.7.1 (March 2024): years behind upstream, with
+# published advisories Apple has not backported. Homebrew's curl is keg-only, so
+# pkg-config never sees it by default — locate the keg and build the dependency
+# from its own pkg-config flags before falling back to the system copy. Linux
+# distros patch libcurl promptly, so the system copy is fine there.
+if host_machine.system() == 'darwin'
+  brew = find_program('brew', required : false)
+  pkg_config = find_program('pkg-config', required : false)
+  if brew.found() and pkg_config.found()
+    brew_prefix = run_command(brew, '--prefix', 'curl', check : false)
+    if brew_prefix.returncode() == 0
+      curl_pc_dir = brew_prefix.stdout().strip() / 'lib' / 'pkgconfig'
+      curl_env = ['PKG_CONFIG_PATH=' + curl_pc_dir]
+      curl_cflags = run_command(pkg_config, '--cflags', 'libcurl',
+                                env : curl_env, check : false)
+      curl_libs = run_command(pkg_config, '--libs', 'libcurl',
+                              env : curl_env, check : false)
+      curl_version = run_command(pkg_config, '--modversion', 'libcurl',
+                                 env : curl_env, check : false)
+      if curl_cflags.returncode() == 0 and curl_libs.returncode() == 0
+        curl_dep = declare_dependency(
+          compile_args : curl_cflags.stdout().strip().split(),
+          link_args : curl_libs.stdout().strip().split(),
+        )
+        message('libcurl: Homebrew ' + curl_version.stdout().strip())
+      endif
+    endif
+  endif
+endif
+
+if not curl_dep.found()
+  curl_dep = dependency('libcurl', required : true)
+  message('libcurl: system ' + curl_dep.version())
+endif
 
 cjson_dep = dependency('libcjson', fallback : ['cjson', 'libcjson_dep'])
 

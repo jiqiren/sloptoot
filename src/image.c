@@ -296,6 +296,13 @@ static int img_decode_gif(const uint8_t *data, size_t len, img_image *img) {
     nsgif_destroy(gif);
     return -1;
   }
+  /* libnsgif allocates a full RGBA canvas per frame through nsgif_bm_create,
+   * so a crafted GIF declaring huge dimensions would attempt that allocation
+   * before img_push_frame() gets a chance to enforce the budget. */
+  if ((uint64_t)info->width * (uint64_t)info->height * 4u > PIXEL_BUDGET) {
+    nsgif_destroy(gif);
+    return -1;
+  }
 
   for (uint32_t i = 0; i < info->frame_count; i++) {
     nsgif_bitmap_t *bm = nullptr;
