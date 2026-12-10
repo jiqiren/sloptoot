@@ -9,7 +9,7 @@ sloptoot: a minimal C23 CLI Mastodon client. See `Spec.md` for the full specific
 - Compiler: Clang (macOS default) and GCC (Linux). Code must compile clean under `-Wall -Wextra -Werror` (set via `warning_level=2, werror=true` in `meson.build`).
 
 ## Dependencies
-- **libcurl**: hard system dependency, linked via pkg-config. Always use it for HTTP — do not hand-roll sockets for API calls.
+- **libcurl**: linked via pkg-config. Always use it for HTTP — do not hand-roll sockets for API calls. On macOS `meson.build` prefers Homebrew's keg-only `curl` (located via `brew --prefix curl`) over Apple's system libcurl, which is 8.7.1 (March 2024) and unpatched for most advisories covering it; Linux uses the distro libcurl, which is patched promptly. Minimum versions are documented in `README.md` under *Minimum dependency versions*.
 - **cJSON**: via Meson subproject wrap (`subprojects/cjson.wrap`). **Do not vendor** cJSON source. Access via `dependency('libcjson', fallback : ['cjson', 'libcjson_dep'])` — this prefers a system-installed cjson (pkg-config) and falls back to the subproject only when not found. Pass `--wrap-mode=nofallback` to force system cjson (used by the Homebrew formula).
 - **SQLite**: used for the status cache (`src/cache.c`). Link `dependency('sqlite3')` via pkg-config — the Homebrew `sqlite` keg ships `sqlite3.pc`; Linux distros ship `libsqlite3-dev`. Never store `access_token`/`client_secret` in the DB.
 - **Image decoding** (`src/image.c`, `src/kitty.c`): inline attachment viewing. All via pkg-config; do not vendor or hand-roll codecs:
