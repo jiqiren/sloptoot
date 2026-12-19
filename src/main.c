@@ -369,7 +369,8 @@ int main(int argc, char **argv) {
   } else if (strcmp(argv[1], "version") == 0 ||
              strcmp(argv[1], "--version") == 0 ||
              strcmp(argv[1], "-V") == 0) {
-    printf("sloptoot %s\n", SLOPTOOT_VERSION);
+    printf("sloptoot %s\n%s\n", SLOPTOOT_VERSION,
+           "https://github.com/jiqiren/sloptoot");
     rc = 0;
   } else if (strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0 ||
              strcmp(argv[1], "-h") == 0) {

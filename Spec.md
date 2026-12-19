@@ -98,7 +98,7 @@ All loaded statuses are stored in the SQLite cache keyed by timeline type, and t
 `GET /api/v1/accounts/verify_credentials`; print `@username@instance`. Cheap token-validation helper.
 
 ### `sloptoot version` / `--version` / `-V`
-Print `sloptoot <version>`. The version is configured by Meson from `meson.build` into a generated `src/version.h` (via `src/version.h.in`).
+Print `sloptoot <version>` followed by the project URL `https://github.com/jiqiren/sloptoot`. The version is configured by Meson from `meson.build` into a generated `src/version.h` (via `src/version.h.in`).
 
 ### `sloptoot help` / bare invocation
 Print usage.

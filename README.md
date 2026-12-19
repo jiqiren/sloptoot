@@ -25,7 +25,7 @@ Then run `sloptoot login <instance>` to get started.
 - `sloptoot like <id-or-url>` — favourite a post.
 - `sloptoot bookmark <id-or-url>` — bookmark a post.
 - `sloptoot whoami` — show the logged-in account handle.
-- `sloptoot version` — show version (`--version` / `-V` also work).
+- `sloptoot version` — show version and the project URL (`--version` / `-V` also work).
 - `sloptoot help` — print usage.
 
 The app registers itself with Mastodon as `slop TooT` (exact spelling intentional).
