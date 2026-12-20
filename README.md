@@ -34,11 +34,11 @@ The app registers itself with Mastodon as `slop TooT` (exact spelling intentiona
 
 ```sh
 brew install jiqiren/tap/sloptoot
-sloptoot login fosstodon.org
-# browser opens → authorize → "Logged in as @you@fosstodon.org"
+sloptoot login dusty.ninja
+# browser opens → authorize → "Logged in as @you@dusty.ninja"
 
 sloptoot toot "hello from sloptoot"
-# https://fosstodon.org/@you/...
+# https://dusty.ninja/@you/...
 
 sloptoot ls
 # 20268888408374051  2h  hello from sloptoot
