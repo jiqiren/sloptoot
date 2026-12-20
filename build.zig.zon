@@ -1,0 +1,20 @@
+.{
+    .name = .sloptoot,
+    .version = "2.0.0",
+    .fingerprint = 0x19404b50f1602b4f,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .image = .{
+            .url = "git+https://github.com/baskingspot/image#4707d8f3d0662e71b1e193375044876ecb229a11",
+            .hash = "image-0.1.0-wcK7jMidJwDuwjzpeWKTH1xTL08r8pRSDQuRqnqJP_WB",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "LICENSE",
+        "README.md",
+    },
+}

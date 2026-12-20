@@ -1,3 +1,0 @@
-#pragma once
-
-#define SLOPTOOT_VERSION "@SLOPTOOT_VERSION@"

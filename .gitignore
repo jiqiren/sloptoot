@@ -1,5 +1,4 @@
 # Build artifacts
-build/
-subprojects/packagecache/
-subprojects/cjson*/
-subprojects/cJSON*/
+zig-out/
+.zig-cache/
+zig-pkg/

@@ -1,6 +1,6 @@
 # sloptoot
 
-A minimal command-line Mastodon client for sending quick toots, written in pure C23. Targets macOS and Linux.
+A minimal command-line Mastodon client for sending quick toots, written in pure Zig. Targets macOS and Linux.
 
 ## Install
 
@@ -58,7 +58,7 @@ Works with both Mastodon and GoToSocial instances.
 
 1. Binds a local server on `127.0.0.1:<ephemeral port>/callback`.
 2. Registers an app with the instance, listing the exact bound callback URI (plus `urn:ietf:wg:oauth:2.0:oob` as a fallback).
-3. Generates a PKCE `code_verifier` (32 bytes from `/dev/urandom`, base64url-encoded) and `code_challenge = base64url(SHA-256(verifier))`.
+3. Generates a PKCE `code_verifier` (32 bytes from OS entropy, base64url-encoded) and `code_challenge = base64url(SHA-256(verifier))`.
 4. Opens your browser to the instance's `/oauth/authorize` endpoint with the challenge and a random `state`.
 5. Waits for the instance to redirect back with `?code=...&state=...`, validates `state`, exchanges the code for an access token, and verifies via `/api/v1/accounts/verify_credentials`.
 6. Saves credentials to `$XDG_CONFIG_HOME/sloptoot/config` (or `~/.config/sloptoot/config`), mode 0600.
@@ -75,44 +75,32 @@ sloptoot login http://localhost:3000 --unsafe
 
 ## Build from source
 
-Requires Meson, pkg-config, libcurl, SQLite (`sqlite3`), and the image libraries `libpng`, `jpeg-turbo`, `libnsgif`, and `webp` (+ `webpdemux`), plus (on Linux) libcrypto/openssl dev headers. cJSON is fetched automatically via a Meson subproject wrap (or use a system-installed `cjson`).
+Requires **Zig 0.17.1** and SQLite (`sqlite3`, via pkg-config). HTTP/TLS, JSON, SHA-256, base64, and image codecs are pure Zig (`std.http.Client`, `std.json`, `std.crypto`, and the `baskingspot/image` package fetched by `zig build`).
 
 ### macOS (Homebrew)
 
 ```sh
-brew install meson pkg-config curl sqlite libpng jpeg-turbo libnsgif webp
-meson setup build && meson compile -C build
+brew install zig pkg-config sqlite
+zig build
 ```
-
-Homebrew's `curl` is keg-only, so pkg-config does not find it by default. `meson.build` locates the keg itself (`brew --prefix curl`) and links against that libcurl instead of Apple's system copy — macOS ships libcurl **8.7.1** (March 2024), which is years behind upstream and carries published advisories Apple has not backported. If Homebrew's `curl` is missing the build falls back to the system copy and prints a warning.
 
 ### Linux (Debian/Ubuntu)
 
 ```sh
-sudo apt install meson pkg-config libcurl4-openssl-dev libssl-dev libsqlite3-dev \
-  libpng-dev libjpeg-dev libwebp-dev
-meson setup build && meson compile -C build
+sudo apt install zig pkg-config libsqlite3-dev
+zig build
 ```
 
-`libnsgif` isn't packaged in current Debian/Ubuntu releases (Debian's old `libnsgif0-dev` is an incompatible API), so build it from source with its NetSurf buildsystem (`make && make install`) so `pkg-config libnsgif` resolves.
-
-The build uses `c_std=c23`, `warning_level=2`, and `werror=true` — it must compile cleanly under `-Wall -Wextra -Werror`.
+`zig build` installs the binary to `zig-out/bin/sloptoot`. `zig build test` runs the test suite.
 
 ### Minimum dependency versions
 
-The build does not pin these in `meson.build` (distro packages would fail to resolve), but these are the floors that keep known CVEs out of the shipped binary:
-
-| Library | Minimum | Why |
+| Dependency | Minimum | Why |
 | --- | --- | --- |
-| libcurl | 8.18.0 (macOS: Homebrew) | Apple's system 8.7.1 is unpatched for most advisories covering it |
-| libpng | 1.6.59 | fixes CVE-2026-46675 (use-after-free in `png_read_end`, which `src/image.c` calls) |
-| libjpeg-turbo | 3.2.1 | fixes CVE-2026-75466; 2.0.6 fixes CVE-2020-35538 |
+| Zig | 0.17.1 | required by `build.zig.zon` and `baskingspot/image` |
 | sqlite3 | 3.54.0 | fixes the October 2026 batch (FTS3/FTS5/session/R-Tree) |
-| libwebp / libwebpdemux | 1.6.0 | current; earlier CVEs (2023) are long fixed |
-| libnsgif | 1.0.0 | the rewrite; the 2015 CVEs only affect the old 0.1.x API |
-| cJSON | 1.7.19 | pinned in `subprojects/cjson.wrap` |
 
-libpng is the one that matters most: sloptoot calls `png_read_end`, so a build against libpng ≤ 1.6.58 re-exposes CVE-2026-46675 directly.
+The cache is disposable: if `cache.db` cannot be opened or migrated, sloptoot deletes it and rebuilds it on the next run.
 
 ### Config
 
@@ -137,36 +125,35 @@ The media directory is a pure performance cache: `rm -rf ~/.cache/sloptoot/media
 
 ```
 sloptoot/
-├── meson.build
-├── subprojects/cjson.wrap
+├── build.zig
+├── build.zig.zon
 ├── src/
-│   ├── main.c            CLI dispatch
-│   ├── version.h.in      version template (Meson generates version.h)
-│   ├── oauth.{c,h}       app registration, PKCE, token exchange, login
-│   ├── toot.{c,h}        post a status, replies, delete, chain anchor
-│   ├── timeline.{c,h}    ls command (profile / home / hashtag)
-│   ├── cache.{c,h}       SQLite status cache
-│   ├── media_cache.{c,h} on-disk image cache (hex SHA-256 of the URL as the file name)
-│   ├── edit.{c,h}        $EDITOR compose flow
-│   ├── view.{c,h}        view command (detailed single-status view)
-│   ├── image.{c,h}       image decode (JPEG/PNG/GIF/WebP -> RGBA) + PNG encode
-│   ├── kitty.{c,h}       kitty graphics protocol (transmit/place/animate)
-│   ├── http.{c,h}        libcurl helpers (form/json/get, urlencode)
-│   ├── loopback.{c,h}    127.0.0.1 callback server
-│   ├── config.{c,h}      XDG config load/save (0600)
-│   ├── browser.{c,h}    open / xdg-open
-│   ├── base64.{c,h}     base64url + PKCE verifier
-│   ├── json_helpers.{c,h}  cJSON wrappers
-│   └── sha256.{h,apple.c,posix.c}  per-platform SHA-256 shim
+│   ├── main.zig          CLI dispatch
+│   ├── root.zig          module re-exports for tests
+│   ├── oauth.zig         app registration, PKCE, token exchange, login
+│   ├── toot.zig          post a status, replies, delete, chain anchor
+│   ├── timeline.zig      ls command (profile / home / hashtag)
+│   ├── cache.zig         SQLite status cache + text/wrap/truncate helpers
+│   ├── media_cache.zig   on-disk image cache (hex SHA-256 of the URL as the file name)
+│   ├── edit.zig          $EDITOR compose flow
+│   ├── view.zig          view command (detailed single-status view)
+│   ├── image.zig         image decode (JPEG/PNG/GIF/WebP -> RGBA) + PNG encode
+│   ├── kitty.zig         kitty graphics protocol (transmit/place/animate)
+│   ├── http.zig          std.http.Client helpers (form/json/get/delete, urlencode)
+│   ├── loopback.zig      127.0.0.1 callback server
+│   ├── config.zig        XDG config load/save (0600)
+│   ├── browser.zig       open / xdg-open
+│   ├── base64.zig        base64url + PKCE verifier + SHA-256
+│   ├── status.zig        Mastodon status/media JSON model
+│   └── util.zig          C-string/env/file/JSON helpers
 ├── tests/
-│   ├── crypto_test.c
-│   ├── config_test.c
-│   ├── loopback_test.c
-│   ├── cache_test.c
-│   ├── media_cache_test.c  URL-hash keying + on-disk fetch/store
-│   ├── image_test.c     decodes real PNG/JPEG/GIF/WebP fixtures
-│   ├── image_fixtures.h
-│   └── fixtures/        sample PNG/JPEG/GIF/WebP (incl. animated)
+│   ├── crypto_test.zig
+│   ├── config_test.zig
+│   ├── loopback_test.zig
+│   ├── cache_test.zig
+│   ├── media_cache_test.zig  URL-hash keying + on-disk fetch/store
+│   ├── image_test.zig     decodes real PNG/JPEG/GIF/WebP fixtures
+│   └── fixtures/          sample PNG/JPEG/GIF/WebP (incl. animated)
 ├── Spec.md
 ├── AGENTS.md
 ├── Todo.md
@@ -177,20 +164,15 @@ sloptoot/
 ## Running tests
 
 ```sh
-meson test -C build
+zig build test
 ```
 
 ## Dependencies
 
-- [libcurl](https://curl.se/) — HTTP/TLS, via pkg-config. On macOS the Homebrew keg (≥ 8.18.0) is preferred over Apple's system 8.7.1; see *Minimum dependency versions*.
-- [cJSON](https://github.com/DaveGamble/cJSON) — JSON, via Meson wrap (auto-fetched) or system `cjson` formula.
-- [SQLite](https://www.sqlite.org/) — status cache, via `dependency('sqlite3')` (Homebrew `sqlite` keg on macOS).
-- [libpng](http://www.libpng.org/) — PNG decode + re-encode (RGBA), via `dependency('libpng')` (≥ 1.6.59).
-- [libjpeg-turbo](https://libjpeg-turbo.org/) — JPEG decode, via `dependency('libjpeg')` (≥ 3.2.1).
-- [libnsgif](https://www.netsurf-browser.org/projects/libnsgif/) — animated GIF decode, via `dependency('libnsgif')` (≥ 1.0.0).
-- [libwebp](https://developers.google.com/speed/webp/) — WebP decode + WebPDemux animation, via `dependency('libwebp')`/`dependency('libwebpdemux')` (≥ 1.6.0).
-- SHA-256: CommonCrypto on macOS, libcrypto (`SHA256()`) on Linux. No vendored crypto.
-- Random bytes: `/dev/urandom`.
+- **Zig stdlib** — HTTP/TLS (`std.http.Client`), JSON (`std.json`), SHA-256/base64 (`std.crypto`, `std.base64`), OS entropy (`io.randomSecure`).
+- [baskingspot/image](https://github.com/baskingspot/image) — pure-Zig PNG/JPEG/GIF/WebP decode (including animated WebP) and PNG encode, pinned in `build.zig.zon`.
+- [SQLite](https://www.sqlite.org/) — status cache, linked via pkg-config (`sqlite3`).
+- System libc — sockets, `ioctl`, `termios`, `fork`/`exec`, file permissions, bound through a build-time `translate-c` module.
 
 ## Viewing images
 

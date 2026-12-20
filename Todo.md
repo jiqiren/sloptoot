@@ -1,6 +1,6 @@
 # Todo — sloptoot
 
-Current version: 1.4.5 (release; media cache + offline `ls --mobile` graphics).
+Current version: 2.0.0 (pure Zig rewrite; std.http.Client, baskingspot/image, SQLite FFI).
 
 ## Completed
 - [x] Project scaffolding (meson.build, cjson.wrap, libcurl, cJSON, platform sha256, stub main.c)
@@ -41,6 +41,7 @@ Current version: 1.4.5 (release; media cache + offline `ls --mobile` graphics).
 - [x] Inline image viewing in `view` via the kitty graphics protocol (PNG/JPEG/GIF/WebP, animated GIFs/WebPs, terminal probe + graceful text fallback, `SLOPTOOT_FORCE_GFX=1`) — deterministic check via `SLOPTOOT_FORCE_GFX=1 script q log · …` captures the `a=t`/`a=f`/`a=a`/`a=p` sequences.
 - [x] Hybrid `view` layout to maximize the terminal: side-by-side (text left / image pinned top-right, adaptive split) in ≥92-col terminals with a single image, otherwise images stacked under the text; text pane is display-width word-wrapped, stacked images share the leftover rows by aspect ratio, and every placement preserves the image's aspect ratio (cell-size-aware). After the side placement the cursor is parked below the taller column so the prompt doesn't overwrite the text.
 - [x] `ls` timeline/hashtag inline images: poster/reblogger avatar rendered beside each row (aspect-preserving, two rows tall in a reserved gutter, `C=1` so the cursor never moves) plus image attachments stacked below the post, capped at ~40% of the terminal height; the listing stops when the screen is full, and non-kitty terminals / `--mobile` fall back to the plain text rows.
+- [x] Rewrite all C code into pure Zig (2.0.0): `std.http.Client`, `std.json`, `std.crypto`, `baskingspot/image` for all image codecs, clean SQLite FFI, Zig build system, Zig tests.
 
 ## Backlog (out of scope for v1)
 - [ ] Media uploads / attachments (`-i/--include`) — deferred (ALT-text concerns)

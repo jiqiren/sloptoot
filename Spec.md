@@ -1,6 +1,6 @@
 # sloptoot — Specification
 
-A minimal command-line Mastodon client for sending quick toots, written in pure C23.
+A minimal command-line Mastodon client for sending quick toots, written in pure Zig.
 
 ## Goals
 - Fast, single-binary CLI for posting toots and authenticating with Mastodon.
@@ -14,21 +14,14 @@ A minimal command-line Mastodon client for sending quick toots, written in pure 
 - Windows support.
 
 ## Stack
-- **Language:** C23 (`-std=c23`), Clang/GCC.
-- **Build system:** Meson (accepted by the brew project). `meson.build` at repo root.
-- **HTTP/TLS:** libcurl — hard system dependency, linked via pkg-config.
-- **JSON:** cJSON via a Meson subproject wrap (`subprojects/cjson.wrap`). Not vendored. At build time, `dependency('libcjson', fallback : ['cjson', 'libcjson_dep'])` tries the system-installed cjson first (via pkg-config), falling back to the subproject only when not found. This lets Homebrew use its brewed `cjson` formula (`--wrap-mode=nofallback`) while local dev builds auto-fetch the wrap.
-- **SQLite (cache):** system `sqlite3` via pkg-config (`dependency('sqlite3')`). On macOS the Homebrew `sqlite` formula (keg-only) provides the header, library, and `.pc`; on Linux the distro `sqlite3` provides them. Not vendored.
-- **Image decoding (inline attachment viewing):** pkg-config deps, not vendored:
-  - libpng (`dependency('libpng')`) — PNG decode, and PNG re-encode of decoded frames. The kitty protocol accepts only PNG or raw RGBA, so every format is decoded to RGBA and re-sent as PNG.
-  - libjpeg-turbo (`dependency('libjpeg')`) — JPEG decode through the classic libjpeg API (`JCS_EXT_RGBA` output).
-  - libnsgif (`dependency('libnsgif')`) — GIF decode including animations (frame delays + loop count).
-  - libwebp / libwebpdemux (`dependency('libwebp')`, `dependency('libwebpdemux')`) — WebP decode; `WebPDemux`/`WebPAnimDecoder` for animated WebP.
-- **SHA-256 (PKCE):** per-platform shim, no vendored crypto:
-  - macOS: CommonCrypto `<CommonCrypto/CommonDigest.h>` (`CC_SHA256`). System framework, no link flag.
-  - Linux: `<openssl/sha.h>` (`SHA256()`), linked against `-lcrypto` via pkg-config (`dependency('libcrypto')`).
-- **Random bytes:** read 32 bytes from `/dev/urandom` (present on both macOS and Linux).
-- **Feature macro (Linux):** `_GNU_SOURCE` is defined via `c_args` on non-darwin to expose POSIX functions (`fchmod`, `fdopen`) that glibc hides by default. macOS needs no such macro (defining `_POSIX_C_SOURCE` would hide BSD symbols like `INADDR_LOOPBACK` and `mkdtemp`).
+- **Language:** Zig 0.17.1 (`minimum_zig_version = "0.17.1"`).
+- **Build system:** Zig build (`build.zig` + `build.zig.zon` at repo root). `zig build` installs to `zig-out/bin/sloptoot`; `zig build test` runs the suite.
+- **HTTP/TLS:** `std.http.Client` (pure Zig, including `std.crypto.tls`). No libcurl. Requests are restricted to `http`/`https`, follow at most 10 redirects, use a 15 s connect timeout, omit `Accept-Encoding`, and cap response bodies at 128 MB.
+- **JSON:** `std.json` (pure Zig). No cJSON.
+- **SHA-256 / base64 / randomness:** `std.crypto.sha2.Sha256`, `std.base64`, and `io.randomSecure` (OS entropy). No CommonCrypto/libcrypto shims.
+- **SQLite (cache):** system `sqlite3` via a build-time FFI binding and pkg-config (`linkSystemLibrary("sqlite3")`). Not vendored. The cache is disposable: if opening or schema creation fails, `cache.db` is deleted and rebuilt on the next run.
+- **Image decoding (inline attachment viewing):** [`baskingspot/image`](https://github.com/baskingspot/image) v0.1.0 (pure Zig, pinned in `build.zig.zon`): PNG/JPEG/GIF/WebP decode including animated WebP, plus PNG encode. No libpng/libjpeg/libnsgif/libwebp.
+- **POSIX/libc:** system libc via the same build-time FFI binding (sockets, `ioctl`, `termios`, `fork`/`exec`, file permissions). Zig 0.17 removed `@cImport`, so `build.zig` writes a small header of `#include`s at build time and runs `translate-c`; the repository contains no C source files.
 
 ## App identity
 - `client_name` sent to Mastodon during app registration: **`slop TooT`** (exact casing/spelling).
@@ -39,8 +32,7 @@ A minimal command-line Mastodon client for sending quick toots, written in pure 
 - **Homebrew tap:** `jiqiren/homebrew-tap` (https://github.com/jiqiren/homebrew-tap).
 - Install with `brew install jiqiren/tap/sloptoot`.
 - The formula builds from a tagged GitHub release archive (`https://github.com/jiqiren/sloptoot/archive/refs/tags/v<version>.tar.gz`), verified with SHA-256.
-- Formula dependencies: `meson`, `ninja`, `pkgconf` (build); `curl`, `cjson`, `libpng`, `jpeg-turbo`, `libnsgif`, `webp` (runtime); `openssl@3` (runtime, Linux only).
-- The formula passes `meson setup` with `--wrap-mode=nofallback` so the system `cjson` is used instead of building the subproject.
+- Formula dependencies: `zig`, `pkgconf` (build); `sqlite` (runtime). Image codecs and HTTP/TLS are pure Zig.
 
 ## Commands
 
@@ -98,7 +90,7 @@ All loaded statuses are stored in the SQLite cache keyed by timeline type, and t
 `GET /api/v1/accounts/verify_credentials`; print `@username@instance`. Cheap token-validation helper.
 
 ### `sloptoot version` / `--version` / `-V`
-Print `sloptoot <version>` followed by the project URL `https://github.com/jiqiren/sloptoot`. The version is configured by Meson from `meson.build` into a generated `src/version.h` (via `src/version.h.in`).
+Print `sloptoot <version>` followed by the project URL `https://github.com/jiqiren/sloptoot`. The version is defined in `build.zig.zon` and `src/main.zig` (`VERSION`).
 
 ### `sloptoot help` / bare invocation
 Print usage.
@@ -110,7 +102,7 @@ Print usage.
 
 **Image attachments** are rendered inline via the [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol.html) when the terminal supports it:
 1. The terminal environment (`TERM`, `TERM_PROGRAM`, vendor variables such as `KITTY_WINDOW_ID`) must identify a kitty-graphics-capable terminal family — the probe is an APC escape that sloppy parsers (Apple Terminal and friends) print as garbage, so it is never sent elsewhere. For marked terminals, graphics support is probed once per run with a query action (`a=q,i=31,t=d`) — a non-replying terminal (tmux without passthrough, `TERM=dumb`, piped stdout/stdin) silently disables rendering. `SLOPTOOT_FORCE_GFX=1` bypasses both the environment gate and the probe.
-2. Each attachment with an image MIME type (`mime_type` field, falling back to the URL extension for `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) is fetched (no auth — media often lives on a CDN), decoded to RGBA frames (`src/image.c`), and re-encoded as PNG.
+2. Each attachment with an image MIME type (`mime_type` field, falling back to the URL extension for `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) is fetched (no auth — media often lives on a CDN), decoded to RGBA frames (`src/image.zig`), and re-encoded as PNG.
 3. **Hybrid layout** keeps the whole post on screen:
    - In a terminal ≥92 columns with exactly one decoded image, the text/metadata pane sits on the left and the image is pinned to the top-right (CUP to the split column, then `a=p,i=<id>,c=<cols>,r=<rows>,C=1` so the cursor doesn't move). The split is **adaptive**: the image is sized to fill the terminal height at its native aspect ratio (character cell size via `CSI 16 t`, falling back to `CSI 14 t`, then 8×16), with the text taking what remains (≥40 columns); a fixed split left wide terminals underused for wide images.
    - Otherwise (narrow terminal, no/tall/multiple images) the image(s) are stacked below the text, each `a=p,i=<id>,c=<cols>,r=<rows>` at the current cursor; the leftover rows are split among images by aspect ratio, and each image keeps its aspect ratio.
@@ -157,37 +149,35 @@ The shared resolver `resolve_status_id(ref)` fetches the status and unwraps a bo
 ## Project layout
 ```
 sloptoot/
-├── meson.build
-├── subprojects/cjson.wrap
+├── build.zig
+├── build.zig.zon
 ├── src/
-│   ├── main.c
-│   ├── version.h.in        (template; Meson generates version.h)
-│   ├── config.h / config.c
-│   ├── http.h / http.c
-│   ├── json_helpers.h / json_helpers.c
-│   ├── oauth.h / oauth.c
-│   ├── loopback.h / loopback.c
-│   ├── browser.h / browser.c
-│   ├── sha256.h
-│   ├── sha256_apple.c
-│   ├── sha256_posix.c
-│   ├── base64.h / base64.c
-│   ├── toot.h / toot.c       (post + reply, delete, normalize id, chain anchor)
-│   ├── timeline.h / timeline.c (ls: profile/home/#tag)
-│   ├── cache.h / cache.c     (SQLite status cache)
-│   ├── media_cache.h / media_cache.c (on-disk image cache keyed by URL hash; feed + view images)
-│   ├── edit.h / edit.c       ($EDITOR compose flow)
-│   ├── view.h / view.c       (view: detailed single-status view; inline image attachments)
-│   ├── image.h / image.c     (decode JPEG/PNG/GIF/WebP -> RGBA frames; encode RGBA -> PNG)
-│   ├── kitty.h / kitty.c     (kitty graphics protocol: probe, transmit, rectangle placement, animation)
+│   ├── main.zig          CLI dispatch
+│   ├── root.zig          module re-exports for tests
+│   ├── config.zig        XDG config load/save (0600)
+│   ├── http.zig          std.http.Client helpers (form/json/get/delete, urlencode)
+│   ├── status.zig        Mastodon status/media JSON model
+│   ├── oauth.zig         app registration, PKCE, token exchange, login
+│   ├── loopback.zig      127.0.0.1 callback server
+│   ├── browser.zig       open / xdg-open
+│   ├── base64.zig        base64url + PKCE verifier + SHA-256
+│   ├── toot.zig          post + reply, delete, normalize/resolve id, actions
+│   ├── timeline.zig      ls: profile/home/#tag + kitty graphics listing
+│   ├── cache.zig         SQLite status cache + plain-text/wrap/truncate helpers
+│   ├── media_cache.zig   on-disk image cache keyed by URL hash
+│   ├── edit.zig          $EDITOR compose flow
+│   ├── view.zig          view: detailed single-status view; inline image attachments
+│   ├── image.zig         decode JPEG/PNG/GIF/WebP -> RGBA frames; encode RGBA -> PNG
+│   ├── kitty.zig         kitty graphics protocol: probe, transmit, placement, animation
+│   └── util.zig          C-string/env/file/JSON helpers
 ├── tests/
-│   ├── crypto_test.c
-│   ├── config_test.c
-│   ├── loopback_test.c
-│   ├── cache_test.c
-│   ├── image_test.c          (decode/round-trip checks against real fixtures)
-│   ├── image_fixtures.h      (generated base64 of the sample PNG/JPEG/GIF/WebP images)
-│   └── fixtures/             (sample source images used to build image_fixtures.h)
+│   ├── crypto_test.zig
+│   ├── config_test.zig
+│   ├── loopback_test.zig
+│   ├── cache_test.zig
+│   ├── media_cache_test.zig
+│   ├── image_test.zig    (decode/round-trip checks against real fixtures)
+│   └── fixtures/         (sample PNG/JPEG/GIF/WebP images, incl. animated)
 ├── Spec.md
 ├── AGENTS.md
 ├── README.md
@@ -195,33 +185,28 @@ sloptoot/
 ```
 
 ## Build dependencies
-- macOS: `brew install meson pkg-config curl sqlite libpng jpeg-turbo libnsgif webp` (cJSON auto-fetched via wrap, or use `brew install cjson` to use the system one).
-- Linux: install `meson`, `pkg-config`, `libcurl4-openssl-dev` (or distro equivalent), `libssl-dev` (provides `libcrypto`), `libsqlite3-dev`, `libpng-dev`, `libjpeg-turbo8-dev`, `libnsgif-dev`, `libwebp-dev` (or the distro equivalents).
+- macOS: `brew install zig pkg-config sqlite`.
+- Linux: install `zig`, `pkg-config`, `libsqlite3-dev` (or distro equivalents).
+- `zig build` fetches the pinned `baskingspot/image` package (and its transitive pure-Zig dependencies) via `build.zig.zon`.
 
-## Meson build essentials
-- `project('sloptoot','c',version:'<version>',default_options:['c_std=c23','warning_level=2','werror=true'])`.
-- `dependency('libcurl')` via pkg-config.
-- `dependency('libcjson', fallback : ['cjson', 'libcjson_dep'])` — uses system cjson if available, else builds the subproject.
-- `dependency('sqlite3')` via pkg-config (Homebrew keg `sqlite` provides a `.pc`).
-- Image deps via pkg-config: `dependency('libpng')`, `dependency('libjpeg')`, `dependency('libnsgif')`, `dependency('libwebp')`, `dependency('libwebpdemux')`.
-- `configure_file(input : 'src/version.h.in', output : 'version.h', configuration : ...)` injects the project version.
-- `_GNU_SOURCE` added to `c_args` on non-darwin for POSIX function visibility.
-- Linux only: `dependency('libcrypto')`.
-- Per-platform source selection: `sha256_apple.c` on `'darwin'`, else `sha256_posix.c`.
-- `executable('sloptoot', ..., install : true)` — `meson install` places the binary in the prefix `bin/`.
-- Tests: `crypto_test`, `config_test`, `loopback_test`, `cache_test`, `image_test` (run via `meson test`).
+## Zig build essentials
+- `build.zig.zon` declares `version = "2.0.0"`, `minimum_zig_version = "0.17.1"`, and the pinned `image` dependency.
+- `build.zig` always imports/builds the `image` package and a build-time `translate-c` module for libc + `sqlite3` (header generated by `addWriteFiles`, never committed).
+- `linkSystemLibrary("sqlite3", .{ .use_pkg_config = .yes })`; `link_libc = true`.
+- `executable('sloptoot', ...)` installed via `b.installArtifact` (`zig-out/bin/sloptoot`).
+- Tests: `crypto_test`, `config_test`, `loopback_test`, `cache_test`, `media_cache_test`, `image_test` (run via `zig build test`).
 
 ## Verification
-- `meson setup build && meson compile -C build` clean under `-Werror c_std=c23`.
-- `meson test -C build` — all tests pass (crypto NIST vector + verifier length, config round-trip + 0600 mode, loopback end-to-end, cache store/list + chain anchor, image decode fixtures for PNG/JPEG/GIF/WebP + PNG round trip).
-- `./build/sloptoot version` prints `sloptoot <version>`.
-- `./build/sloptoot login <instance>` → browser opens, token stored, `whoami` works. Tested with Mastodon and GoToSocial.
-- `./build/sloptoot toot "hello"` → post visible.
-- `./build/sloptoot toot --reply` chains to the last post (after posting one); `--reply <id|url>` replies to a specific post.
-- `./build/sloptoot toot` with `EDITOR` set → editor opens, text posts; untouched buffer cancels with exit 0.
-- `./build/sloptoot ls`, `ls timeline`, `ls #tag` fetch and print (`-l`/`--long` wraps instead of truncating to the terminal width); `ls --mobile`, `ls --mobile timeline`, `ls --mobile '#tag'` serve the cached rows without network. In a kitty-capable terminal, `ls` renders the poster/reblogger avatar beside each row and image attachments below (aspect-preserved, capped to ~40% of the screen); `--mobile` renders the same layout from the local media cache (fetching any media not yet cached); in a non-supporting terminal or piped output it prints the plain text rows.
-- `./build/sloptoot delete <id-or-url>` removes a post from the server and cache.
-- `./build/sloptoot view <id-with-image>` in a kitty/ghostty/wezterm terminal renders PNG/JPEG/GIF/WebP attachments with the hybrid layout: side-by-side (text left / image right) in a ≥92-col terminal with a single image, otherwise stacked. In a non-supporting terminal or piped output it prints the plain `<type>`/alt-text listing instead. Animated GIFs/WebPs animate. `SLOPTOOT_FORCE_GFX=1 script -q log sh -c "./build/sloptoot view <id>"` captures the emitted APC sequences (`a=t`, `a=f`, `a=a`, `a=p`) for inspection.
+- `zig build` compiles cleanly.
+- `zig build test` — all tests pass (crypto NIST vector + verifier length, config round-trip + 0600 mode, loopback end-to-end, cache store/list + chain anchor + migration + wrap/truncate, media cache keying, image decode fixtures for PNG/JPEG/GIF/WebP + animated + PNG round trip).
+- `./zig-out/bin/sloptoot version` prints `sloptoot <version>`.
+- `./zig-out/bin/sloptoot login <instance>` → browser opens, token stored, `whoami` works. Tested with Mastodon and GoToSocial.
+- `./zig-out/bin/sloptoot toot "hello"` → post visible.
+- `./zig-out/bin/sloptoot toot --reply` chains to the last post (after posting one); `--reply <id|url>` replies to a specific post.
+- `./zig-out/bin/sloptoot toot` with `EDITOR` set → editor opens, text posts; untouched buffer cancels with exit 0.
+- `./zig-out/bin/sloptoot ls`, `ls timeline`, `ls #tag` fetch and print (`-l`/`--long` wraps instead of truncating to the terminal width); `ls --mobile`, `ls --mobile timeline`, `ls --mobile '#tag'` serve the cached rows without network. In a kitty-capable terminal, `ls` renders the poster/reblogger avatar beside each row and image attachments below (aspect-preserved, capped to ~40% of the screen); `--mobile` renders the same layout from the local media cache (fetching any media not yet cached); in a non-supporting terminal or piped output it prints the plain text rows.
+- `./zig-out/bin/sloptoot delete <id-or-url>` removes a post from the server and cache.
+- `./zig-out/bin/sloptoot view <id-with-image>` in a kitty/ghostty/wezterm terminal renders PNG/JPEG/GIF/WebP attachments with the hybrid layout: side-by-side (text left / image right) in a ≥92-col terminal with a single image, otherwise stacked. In a non-supporting terminal or piped output it prints the plain `<type>`/alt-text listing instead. Animated GIFs/WebPs animate. `SLOPTOOT_FORCE_GFX=1 script -q log sh -c "./zig-out/bin/sloptoot view <id>"` captures the emitted APC sequences (`a=t`, `a=f`, `a=a`, `a=p`) for inspection.
 - Force OOB fallback (loopback bind failure); confirm paste flow works.
-- Smoke test on Linux: `xdg-open`, `/dev/urandom`, libcrypto link, `_GNU_SOURCE` visibility.
+- Smoke test on Linux: `xdg-open`, OS entropy, `sqlite3` link, `translate-c` FFI build.
 - Homebrew formula: `brew install jiqiren/tap/sloptoot` builds and installs; `brew test` and `brew audit --new --formula` pass.
